@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jueguito Snake 🐍 · despegar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Paleta inspirada en la identidad de marca de Despegar (violeta brillante) */
+    --purple: #5C0AAD;        /* violeta primario Despegar */
+    --purple-bright: #7B16D9; /* violeta vivo */
+    --purple-light: #B57BFF;  /* violeta claro / acento */
+    --bg: #2A0A52;            /* fondo violeta profundo */
+    --board: #3D0F73;         /* tablero */
+    --grid: #5C0AAD;          /* cuadrícula */
+    --snake: #D8B4FE;         /* cuerpo de la serpiente */
+    --snake-head: #FFFFFF;    /* cabeza */
+    --food: #FFD400;          /* comida (amarillo de acento) */
+    --text: #F5F0FF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: linear-gradient(160deg, var(--purple) 0%, var(--bg) 60%, #1A0633 100%);
+    color: var(--text);
+    font-family: 'Poppins', 'Segoe UI', system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    gap: 16px;
+    user-select: none;
+  }
+  .brand {
+    font-size: 1.9rem;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: #fff;
+  }
+  .brand .dot { color: var(--purple-light); }
+  h1 { font-size: 1.15rem; font-weight: 500; opacity: 0.85; letter-spacing: 0.5px; }
+  .scores {
+    display: flex;
+    gap: 32px;
+    font-size: 1.1rem;
+  }
+  .scores span { color: var(--purple-light); font-weight: bold; }
+  canvas {
+    background: var(--board);
+    border-radius: 16px;
+    box-shadow: 0 12px 48px rgba(92, 10, 173, 0.45);
+  }
+  .hint { font-size: 0.85rem; opacity: 0.6; }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.95rem;
+  }
+  .controls label { opacity: 0.8; }
+  select {
+    background: var(--board);
+    color: var(--text);
+    border: 1px solid var(--grid);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  select:focus { outline: 2px solid var(--purple-light); }
+  .overlay {
+    position: absolute;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    background: rgba(0,0,0,0.75);
+    padding: 32px 48px;
+    border-radius: 16px;
+    text-align: center;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { font-size: 1.6rem; }
+  button {
+    background: var(--purple-light);
+    color: #2A0A52;
+    border: none;
+    padding: 11px 28px;
+    font-size: 1rem;
+    font-weight: 700;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.2s;
+  }
+  button:hover { background: #fff; transform: scale(1.05); }
+</style>
+</head>
+<body>
+  <div class="brand">despegar<span class="dot">.</span></div>
+  <h1>🐍 Jueguito Snake</h1>
+  <div class="scores">
+    <div>Puntos: <span id="score">0</span></div>
+    <div>Récord: <span id="best">0</span></div>
+    <div>Velocidad: <span id="level">1</span></div>
+  </div>
+  <div class="controls">
+    <label for="difficulty">Dificultad:</label>
+    <select id="difficulty">
+      <option value="160">Fácil 🐢</option>
+      <option value="110" selected>Normal 🙂</option>
+      <option value="70">Difícil 🔥</option>
+      <option value="45">Insano ⚡</option>
+    </select>
+  </div>
+  <div style="position: relative; display: flex; justify-content: center;">
+    <canvas id="game" width="400" height="400"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="overlayTitle">¡Game Over!</h2>
+      <p id="overlayText">Presioná espacio o el botón para jugar de nuevo</p>
+      <button id="restartBtn">Jugar otra vez</button>
+    </div>
+  </div>
+  <div class="hint">Flechas o WASD para moverte · Espacio para pausar · La serpiente acelera cada 5 puntos</div>
+
+<script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const levelEl = document.getElementById('level');
+  const difficultyEl = document.getElementById('difficulty');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlayText = document.getElementById('overlayText');
+  const restartBtn = document.getElementById('restartBtn');
+
+  const GRID = 20;            // celdas por lado
+  const CELL = canvas.width / GRID;
+  const POINTS_PER_LEVEL = 5; // puntos para subir de nivel de velocidad
+  const SPEED_STEP = 0.88;    // factor de aceleración por nivel
+  const MIN_SPEED = 40;       // tope de velocidad (ms)
+
+  let snake, dir, nextDir, food, score, best, running, paused, loop;
+  let baseSpeed, currentSpeed, level;
+
+  best = parseInt(localStorage.getItem('snakeBest') || '0', 10);
+  bestEl.textContent = best;
+
+  function init() {
+    snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+    dir = { x: 1, y: 0 };
+    nextDir = { x: 1, y: 0 };
+    score = 0;
+    scoreEl.textContent = score;
+    baseSpeed = parseInt(difficultyEl.value, 10);
+    level = 1;
+    levelEl.textContent = level;
+    currentSpeed = baseSpeed;
+    running = true;
+    paused = false;
+    placeFood();
+    overlay.classList.remove('show');
+    startLoop();
+  }
+
+  function startLoop() {
+    clearInterval(loop);
+    loop = setInterval(tick, currentSpeed);
+  }
+
+  function updateLevel() {
+    const newLevel = Math.floor(score / POINTS_PER_LEVEL) + 1;
+    if (newLevel !== level) {
+      level = newLevel;
+      levelEl.textContent = level;
+      // velocidad base de la dificultad acelerada por nivel, con tope
+      currentSpeed = Math.max(MIN_SPEED, Math.round(baseSpeed * Math.pow(SPEED_STEP, level - 1)));
+      startLoop();
+    }
+  }
+
+  function placeFood() {
+    let valid = false;
+    while (!valid) {
+      food = {
+        x: Math.floor(Math.random() * GRID),
+        y: Math.floor(Math.random() * GRID)
+      };
+      valid = !snake.some(s => s.x === food.x && s.y === food.y);
+    }
+  }
+
+  function tick() {
+    if (paused || !running) return;
+    dir = nextDir;
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+    // colisión con paredes
+    if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+      return gameOver();
+    }
+    // colisión con cuerpo
+    if (snake.some(s => s.x === head.x && s.y === head.y)) {
+      return gameOver();
+    }
+
+    snake.unshift(head);
+
+    if (head.x === food.x && head.y === food.y) {
+      score++;
+      scoreEl.textContent = score;
+      if (score > best) {
+        best = score;
+        bestEl.textContent = best;
+        localStorage.setItem('snakeBest', best);
+      }
+      updateLevel();
+      placeFood();
+    } else {
+      snake.pop();
+    }
+
+    draw();
+  }
+
+  function draw() {
+    // fondo
+    ctx.fillStyle = getCss('--board');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // cuadrícula sutil
+    ctx.strokeStyle = getCss('--grid');
+    ctx.lineWidth = 1;
+    for (let i = 1; i < GRID; i++) {
+      ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(canvas.width, i * CELL); ctx.stroke();
+    }
+
+    // comida
+    drawCell(food.x, food.y, getCss('--food'), true);
+
+    // serpiente
+    snake.forEach((s, i) => {
+      drawCell(s.x, s.y, i === 0 ? getCss('--snake-head') : getCss('--snake'));
+    });
+  }
+
+  function drawCell(x, y, color, circle) {
+    ctx.fillStyle = color;
+    const pad = 1;
+    if (circle) {
+      ctx.beginPath();
+      ctx.arc(x * CELL + CELL / 2, y * CELL + CELL / 2, CELL / 2 - pad, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      roundRect(x * CELL + pad, y * CELL + pad, CELL - pad * 2, CELL - pad * 2, 4);
+      ctx.fill();
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function getCss(varName) {
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  }
+
+  function gameOver() {
+    running = false;
+    clearInterval(loop);
+    overlayTitle.textContent = '¡Game Over!';
+    overlayText.textContent = `Puntaje: ${score}. Presioná espacio o el botón para jugar de nuevo.`;
+    overlay.classList.add('show');
+  }
+
+  function setDir(x, y) {
+    // evita giro de 180°
+    if (x === -dir.x && y === -dir.y) return;
+    nextDir = { x, y };
+  }
+
+  document.addEventListener('keydown', e => {
+    switch (e.key) {
+      case 'ArrowUp': case 'w': case 'W': setDir(0, -1); break;
+      case 'ArrowDown': case 's': case 'S': setDir(0, 1); break;
+      case 'ArrowLeft': case 'a': case 'A': setDir(-1, 0); break;
+      case 'ArrowRight': case 'd': case 'D': setDir(1, 0); break;
+      case ' ':
+        e.preventDefault();
+        if (!running) { init(); }
+        else { paused = !paused; }
+        break;
+    }
+  });
+
+  restartBtn.addEventListener('click', init);
+
+  // arranque
+  init();
+  draw();
+</script>
+</body>
+</html>
